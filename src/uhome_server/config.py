@@ -130,6 +130,18 @@ def utc_now_iso_z() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+#: Every environment variable that switches the Home Assistant bridge on.
+#: ``app.py`` mounts the routes on the first name, while ``config.py`` used to
+#: read only the second one, so setting one without the other produced mounted
+#: routes that reported themselves disabled. Enablement is resolved from all of
+#: them (see ``resolve_ha_bridge_enabled``).
+HA_BRIDGE_ENABLE_ENV_VARS: tuple[str, ...] = ("HOMENOOK_ENABLE_HA", "HA_BRIDGE_ENABLED")
+
+#: Environment variables naming the Home Assistant instance the gateway talks to.
+HA_URL_ENV = "HOMENOOK_HA_URL"
+HA_TOKEN_ENV = "HOMENOOK_HA_TOKEN"
+
+
 @dataclass(frozen=True)
 class RuntimeSettings:
     repo_root: Path
@@ -143,6 +155,8 @@ class RuntimeSettings:
     jellyfin_api_key: str
     hdhomerun_host: str
     ha_bridge_enabled: bool
+    ha_url: str = ""
+    ha_token: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -157,6 +171,10 @@ class RuntimeSettings:
             "jellyfin_api_key_configured": bool(self.jellyfin_api_key),
             "hdhomerun_host": self.hdhomerun_host,
             "ha_bridge_enabled": self.ha_bridge_enabled,
+            # Presence only: the token value must never leave the process.
+            "ha_url": self.ha_url,
+            "ha_url_configured": bool(self.ha_url),
+            "ha_token_configured": bool(self.ha_token),
         }
 
 
@@ -165,6 +183,57 @@ def _env_bool(name: str, default: bool = False) -> bool:
     if not raw:
         return default
     return raw in {"1", "true", "yes", "on"}
+
+
+def _env_bool_any(names: tuple[str, ...], default: bool = False) -> bool:
+    """True when any of ``names`` is set to a truthy value."""
+    for name in names:
+        if _env_bool(name, False):
+            return True
+    return default
+
+
+def resolve_ha_bridge_enabled(repo_root: Path | None = None) -> bool:
+    """Resolve bridge enablement from the environment and the settings store.
+
+    ``HOMENOOK_ENABLE_HA`` decides whether ``app.py`` mounts the routes, so it
+    must also decide whether the service calls itself enabled; the settings key
+    ``ha_bridge_enabled`` stays supported for an operator who stores it in
+    ``memory/config/uhome.json``.
+
+    The settings are read through :func:`_stored_ha_bridge_enabled` rather than
+    :class:`JSONConfigStore`, because that class builds itself from
+    :func:`get_runtime_settings`, which calls this function.
+    """
+    if _env_bool_any(HA_BRIDGE_ENABLE_ENV_VARS, False):
+        return True
+    return _stored_ha_bridge_enabled(repo_root)
+
+
+def _stored_ha_bridge_enabled(repo_root: Path | None = None) -> bool:
+    """``ha_bridge_enabled`` from the environment or the repository settings."""
+    if "ha_bridge_enabled" in os.environ:
+        raw = str(os.environ["ha_bridge_enabled"]).strip().lower()
+        return raw in {"1", "true", "yes", "on"}
+    config_dir = (repo_root or get_repo_root()) / "memory" / "config"
+    for candidate in (
+        config_dir / "uhome.json",
+        config_dir / "legacy-uhome.json",
+        config_dir / "wizard.json",
+    ):
+        if not candidate.exists():
+            continue
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        stored = data.get("ha_bridge_enabled", False)
+        if isinstance(stored, str):
+            return stored.strip().lower() in {"1", "true", "yes", "on"}
+        return bool(stored)
+    return False
 
 
 def get_runtime_settings(repo_root: Path | None = None) -> RuntimeSettings:
@@ -186,7 +255,9 @@ def get_runtime_settings(repo_root: Path | None = None) -> RuntimeSettings:
         jellyfin_url=str(os.environ.get("JELLYFIN_URL", "") or "").strip(),
         jellyfin_api_key=str(os.environ.get("JELLYFIN_API_KEY", "") or "").strip(),
         hdhomerun_host=str(os.environ.get("HDHOMERUN_HOST", "") or "").strip(),
-        ha_bridge_enabled=_env_bool("HA_BRIDGE_ENABLED", False),
+        ha_bridge_enabled=resolve_ha_bridge_enabled(repo_root),
+        ha_url=str(os.environ.get(HA_URL_ENV, "") or "").strip(),
+        ha_token=str(os.environ.get(HA_TOKEN_ENV, "") or "").strip(),
     )
 
 

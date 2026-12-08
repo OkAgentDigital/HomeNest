@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from uhome_server.config import JSONConfigStore, load_home_assistant_bridge_definition
+from uhome_server.config import (
+    JSONConfigStore,
+    load_home_assistant_bridge_definition,
+    resolve_ha_bridge_enabled,
+)
 
 
 class HomeAssistantService:
@@ -29,6 +33,11 @@ class HomeAssistantService:
         return [item for item in entities if isinstance(item, dict)]
 
     def is_enabled(self) -> bool:
+        # ``HOMENOOK_ENABLE_HA`` mounts the routes in ``app.py``, so it must also
+        # make the service report itself enabled. ``HA_BRIDGE_ENABLED`` and the
+        # stored ``ha_bridge_enabled`` key stay supported.
+        if resolve_ha_bridge_enabled():
+            return True
         return bool(self.config.get("ha_bridge_enabled", False))
 
     def status(self) -> dict[str, Any]:

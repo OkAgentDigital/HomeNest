@@ -1,9 +1,12 @@
 {
   "extension": "uHOME-matter",
   "bridge": "uhome-ha",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "runtime_owner": "uHOME-server",
   "command_allowlist": [
+    "ha.device.turn_off",
+    "ha.device.turn_on",
+    "ha.state.read",
     "system.capabilities",
     "system.info",
     "uhome.ad_processing.get_mode",
@@ -20,6 +23,62 @@
     "uhome.tuner.discover",
     "uhome.tuner.status"
   ],
+  "transport": {
+    "kind": "http-rest",
+    "base_url_env": "HOMENOOK_HA_URL",
+    "token_env": "HOMENOOK_HA_TOKEN",
+    "request_timeout_seconds": 5.0,
+    "verify_tls": true
+  },
+  "devices": [
+    {
+      "id": "pilot-light",
+      "entity_id": "light.pilot",
+      "domain": "light",
+      "name": "Pilot Light",
+      "approved": false,
+      "approved_note": "Placeholder. Gate C requires the operator to name one real Matter light and set approved to true.",
+      "capabilities": [
+        "turn_on",
+        "turn_off"
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "command": "ha.device.turn_on",
+      "domain": "light",
+      "service": "light.turn_on",
+      "entities": [
+        "light.pilot"
+      ],
+      "confirms": {
+        "state": "on"
+      }
+    },
+    {
+      "command": "ha.device.turn_off",
+      "domain": "light",
+      "service": "light.turn_off",
+      "entities": [
+        "light.pilot"
+      ],
+      "confirms": {
+        "state": "off"
+      }
+    }
+  ],
+  "confirmation": {
+    "attempts": 3,
+    "backoff_ms": [
+      500,
+      1000,
+      2000
+    ],
+    "deadline_seconds": 5.0,
+    "poll_interval_ms": 500,
+    "read_before_retry": true
+  },
   "entities": [
     {
       "id": "uhome.system",

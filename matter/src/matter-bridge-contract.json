@@ -9,6 +9,15 @@
   "capabilities": [
     "device.discover",
     "device.control",
+    "device.action.light",
     "automation.bridge"
-  ]
+  ],
+  "pilot": {
+    "scope": "closed-loop-light",
+    "gate": "C",
+    "status": "queued",
+    "bridge_definition": "home-assistant-bridge-definition.json",
+    "approved_devices": 0,
+    "note": "The gateway transport, allowlist and confirmation policy are declared; Gate C stays queued until a real Home Assistant instance and one approved Matter light exist."
+  }
 }

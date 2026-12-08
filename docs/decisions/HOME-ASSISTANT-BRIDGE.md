@@ -77,3 +77,87 @@ The bridge is the control plane for uHOME game-controller UX surfaces:
 
 For v1.5, the bridge is optional Wizard-owned control-plane support. It is not
 required for a valid baseline `uHOME` install.
+
+---
+
+## Round 5 pilot contract (`definition` v0.2.0)
+
+`matter/src/home-assistant-bridge-definition.json` moves to `0.2.0` **additively**:
+every `uhome.*` allowlist entry and entity stays byte-identical, so the D2
+compatibility contract in `D2-NAMING-COMPATIBILITY.md` still holds.
+
+### Transport
+
+| Field | Value |
+| --- | --- |
+| `transport.kind` | `http-rest` |
+| `transport.base_url_env` | `HOMENOOK_HA_URL` |
+| `transport.token_env` | `HOMENOOK_HA_TOKEN` |
+| `transport.request_timeout_seconds` | `5.0` |
+| `transport.verify_tls` | `true` |
+
+The gateway speaks Home Assistant's REST API directly. It owns no Matter fabric:
+commissioning, the fabric and device state stay upstream with Home Assistant and
+its Matter Server (see `D1-HA-MATTER-OWNERSHIP.md`). The long-lived token is read
+from the environment at launch and is never written to the repository, a
+schedule, a binding, a log line or an API response.
+
+### One approved light
+
+`devices[]` holds exactly one `light` entry. Until the operator names the real
+Matter light, it stays a placeholder:
+
+```json
+{
+  "id": "pilot-light",
+  "entity_id": "light.pilot",
+  "domain": "light",
+  "approved": false
+}
+```
+
+`approved: false` is not a default to be flipped by automation. The gateway
+refuses any entity that is not both allowlisted by an action and marked
+`approved: true`, and the refusal happens before a single transport call.
+
+### Actions
+
+`actions[]` may only name `light.turn_on` and `light.turn_off`, and every
+`entities[]` id must also appear in `devices[]`. The commands exposed through
+`POST /api/ha/command` are `ha.state.read`, `ha.device.turn_on` and
+`ha.device.turn_off`; nothing else may reach a device.
+
+### Acceptance is not confirmation
+
+A `200` from Home Assistant means the service call was **accepted**. It does not
+mean the light changed. The gateway records the two separately:
+
+- **acceptance** — the HTTP response: status code, attempt count and timestamp;
+- **confirmation** — a bounded state poll proving the entity reports the
+  expected state (`on` for `turn_on`, `off` for `turn_off`).
+
+`confirmed` is only `true` when the observed state matches. An accepted call
+whose state never matches ends as `outcome: "unconfirmed"` at the deadline; the
+gateway never upgrades an acceptance to a success claim.
+
+### Retry bounds
+
+| Bound | Value |
+| --- | --- |
+| `attempts` | 3 |
+| `backoff_ms` | 500, 1000, 2000 |
+| `deadline_seconds` | 5.0 |
+| `poll_interval_ms` | 500 |
+| `read_before_retry` | `true` |
+
+Only connect and timeout failures are retried, and only after a state read — an
+uncertain outcome is read back before another call is issued. A `401`/`403` is
+never retried: no retry loop may hammer a rejected credential.
+
+### Gate C status
+
+Gate C is **queued**. This contract declares the transport, the allowlist and
+the confirmation policy, and it is verified against fixture transports only. No
+Home Assistant instance has been reached, no Matter light exists, no device
+action has been attempted and no physical change is claimed. The eight-case Gate
+C matrix and the latency measurements stay blocked on prerequisites 1–3.
