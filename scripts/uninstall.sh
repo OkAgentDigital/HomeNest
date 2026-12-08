@@ -36,10 +36,10 @@ log "===================="
 echo ""
 
 # 1. Stop services
-log "[1/5] Stopping services..."
+log "[1/5] Stopping HomeNook services..."
 systemctl stop homenook-server.service 2>/dev/null || true
-systemctl stop nginx 2>/dev/null || true
-log "  Services stopped"
+# nginx is shared with every other site on the host: never stop it from here.
+log "  HomeNook services stopped (nginx left running)"
 
 # 2. Disable + remove systemd units
 log "[2/5] Removing systemd units..."
@@ -78,6 +78,8 @@ if [[ "${PURGE}" -eq 1 ]]; then
     log "  User 'homenook' removed"
   fi
   log "  ${HOMENOOK_HOME} removed"
+  # Media is user data and is never deleted by this script, even with --purge.
+  log "  Media outside ${HOMENOOK_HOME} was not touched"
 else
   log "[5/5] Skipping purge (use --purge to remove ${HOMENOOK_HOME})"
 fi

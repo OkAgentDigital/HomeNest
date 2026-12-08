@@ -423,6 +423,51 @@ For security vulnerabilities:
 - Update security documentation
 - Credit reporter (if desired)
 
+## Distribution artifact contract (shared with Sonic)
+
+One artifact contract serves every consumer — manual installation, the
+`scripts/install.sh` front end, and Sonic's hardware provisioning. None of them
+copies a source tree or maintains its own executor.
+
+A bundle is distributable only when `homenook installer verify-bundle` accepts it
+**with** `--require-distributable`:
+
+| Requirement | Where | Enforced by |
+|---|---|---|
+| `uhome-bundle.json` with `schema_version` | bundle root | `read_bundle_manifest` |
+| per-component `version` | manifest | `_distributable_gaps` |
+| per-component `sha256` matching the artifact | manifest + payload | `verify_bundle` |
+| per-component `provenance` | manifest | `_distributable_gaps` |
+| per-component `licence` | manifest | `_distributable_gaps` |
+| per-component `source_url` | manifest | `_distributable_gaps` |
+
+Rules that follow from this:
+
+- **Fixtures are labelled, not disguised.** Anything under `examples/installer/`
+  sets `"synthetic": true` and stamps components with the reserved
+  `synthetic-fixture` provenance. Such a bundle verifies as a fixture and is
+  rejected as a release. A `synthetic` component can never pass
+  `--require-distributable`.
+- **No network in verification.** Tests and installs verify from the bundle on
+  disk. Nothing in `verify-bundle`, `plan`, `stage`, `execute-stage` or
+  `apply-target` fetches from an upstream catalogue.
+- **Non-destructive install.** Media directories are never created, moved or
+  deleted by the installer; `apply-target` records a rollback snapshot, and
+  `rollback-target` restores it. The uninstaller never stops shared services
+  (nginx) and never removes media.
+- **Provenance lives with the artifact, not in a clone tree.** Retention and
+  hashing receipts belong in the Depot (`~/Code/Depot`); the upstream catalogue
+  holds provenance. HomeNook consumes a verified bundle and does not maintain a
+  second copy of the same executor.
+- **Example bundles are not release evidence.** Their payloads are deterministic
+  README stubs (under 1 KiB each). A verifying example proves the contract and
+  the state machine, never a shippable artifact.
+
+Coordination: uCore card `6d717` owns the shared distribution/install contract;
+Sonic owns hardware provisioning; HomeNook owns the media server and this
+verification gate. This section records the contract only — publication of a
+prerelease and any device acceptance remain open.
+
 ## References
 
 - [Semantic Versioning 2.0.0](https://semver.org/)

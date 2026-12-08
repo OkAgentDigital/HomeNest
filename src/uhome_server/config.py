@@ -31,10 +31,48 @@ def get_template_dir() -> Path:
     return Path(__file__).resolve().parent / "templates"
 
 
+def _configured_udos_home(repo_root: Path | None = None) -> str:
+    """``UDOS_HOME`` declared in this repository's settings file, if any.
+
+    The settings store is the owning repository's durable declaration of where
+    ecosystem state lives. It is read from the same candidate files as
+    :class:`JSONConfigStore` so a legacy ``wizard.json`` is still honoured.
+    """
+    settings = get_runtime_settings(repo_root)
+    for candidate in (
+        settings.config_path,
+        settings.config_path.with_name("legacy-uhome.json"),
+        settings.legacy_config_path,
+    ):
+        if not candidate.exists():
+            continue
+        try:
+            data = json.loads(candidate.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        value = str(data.get("UDOS_HOME", "") or "").strip()
+        if value:
+            return value
+    return ""
+
+
 def get_udos_home() -> Path:
+    """Resolve the ecosystem state home.
+
+    Precedence: process environment, then this repository's settings, then the
+    ``~/Code/.udos`` default. The environment wins deliberately: the generated
+    systemd unit pins ``UDOS_HOME`` per service, and tests isolate state per
+    case, so a settings value must not silently override either. Settings still
+    supply the path on a host where no unit/env value is present.
+    """
     explicit = os.environ.get("UDOS_HOME")
     if explicit:
         return Path(explicit)
+    configured = _configured_udos_home()
+    if configured:
+        return Path(configured)
     return Path.home() / "Code" / ".udos"
 
 
