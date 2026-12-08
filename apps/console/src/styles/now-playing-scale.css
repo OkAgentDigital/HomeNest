@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════
    now-playing-scale.css — HomeNook local override (temporary)
    ═══════════════════════════════════════════════════════════════════
-   The canonical HomeNest player bar lives in
+   The canonical HomeNook player bar lives in
    `uCore/packages/usx-tokens/home-nest/media-player.css` and fixes its own
    geometry in px: 96px bar, 72px artwork, 64/72px transport, 48px volume.
 
