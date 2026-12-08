@@ -84,6 +84,9 @@ jobs:
           venv="$RUNNER_TEMP/wheel-smoke/bin"
           "$venv/pip" install --quiet dist/*.whl
           cd "$RUNNER_TEMP"
+          test "$("$venv/homenook" --version)" = "${RELEASE_TAG#v}"
+          # The deprecated `uhome` alias ships from the same `main()`, so the gate
+          # keeps asserting it until pyproject.toml drops the alias entries.
           test "$("$venv/uhome" --version)" = "${RELEASE_TAG#v}"
           "$venv/python" -c "import uhome_server; print('installed version', uhome_server.__version__)"
           "$venv/python" - <<'PY'

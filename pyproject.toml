@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "uhome-server"
 version = "0.1.0"
-description = "HomeNook — uHOME server Python package (uhome-server CLI)"
+description = "HomeNook — uHOME server Python package and homenook operator CLI"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -13,7 +13,7 @@ requires-python = ">=3.9"
 authors = [
     { name = "uDos Team", email = "team@udos.io" },
 ]
-keywords = ["uhome", "homelab", "server", "automation", "smarthome"]
+keywords = ["homenook", "homelab", "server", "automation", "smarthome"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
