@@ -161,3 +161,39 @@ the confirmation policy, and it is verified against fixture transports only. No
 Home Assistant instance has been reached, no Matter light exists, no device
 action has been attempted and no physical change is claimed. The eight-case Gate
 C matrix and the latency measurements stay blocked on prerequisites 1–3.
+
+### Routes
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/ha/status` | Bridge identity plus an additive reachability observation (`reachable`, `api_version`, `checked_at`, `latency_ms`, `probe_error`) |
+| `GET /api/ha/readiness` | Per-prerequisite pilot readiness. `gate_c_status` stays `queued` |
+| `GET /api/ha/discover` | Declared uHOME entities (unchanged) |
+| `POST /api/ha/command` | `ha.state.read`, `ha.device.turn_on`, `ha.device.turn_off` and the existing `system.*` / `uhome.*` commands |
+
+`503` means the bridge is disabled. `400` means the command or entity is outside
+the allowlist, or the device is not approved. The probe behind `/status` and
+`/readiness` is cached for five seconds and bounded at 1.5 s, so a dark instance
+cannot stall a route.
+
+### Rollback
+
+1. Disable the workflow binding or schedule so no new action is issued.
+2. Revoke the Home Assistant token that `HOMENOOK_HA_TOKEN` pointed at.
+3. Clear `HOMENOOK_ENABLE_HA` and restart; the `/api/ha` routes are no longer
+   mounted and no transport is built.
+4. If a light was approved, set `approved` back to `false`.
+
+This repository writes no device state, so a rollback leaves the physical light
+exactly as it was.
+
+### Verification status
+
+| Fact | How it is known |
+| --- | --- |
+| REST transport, retry bounds, token redaction | Fixture-verified with `httpx.MockTransport` |
+| Allowlist, approval refusal, acceptance vs confirmation | Fixture-verified with a scripted transport |
+| `/api/ha/status` and `/api/ha/readiness` reporting | Verified with Home Assistant absent (`reachable: false`, `200`) |
+| Home Assistant reachability | **Never observed** — no instance answered on 28 Nov 2026 |
+| Device action or physical change | **Never attempted** |
+| Gate C eight-case matrix and latency numbers | **Queued** |

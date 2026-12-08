@@ -24,6 +24,16 @@ environment:
   probed by `uhome.tuner.discover` after the explicit `host` param, `HDHOMERUN_HOST`,
   and before `hdhomerun.local`
 - `HA_BRIDGE_ENABLED`: `true`/`false` toggle for Home Assistant bridge behavior
+- `HOMENOOK_ENABLE_HA`: `1`/`true`/`yes`/`on` mounts the `/api/ha` routes and, since
+  round 5, also makes the bridge service report itself enabled. Either name alone
+  enables the bridge, so the routes can no longer report themselves disabled
+- `HOMENOOK_HA_URL`: base URL of the Home Assistant instance the gateway calls
+  (for example `http://homeassistant.local:8123`). Empty means no transport is
+  built and `/api/ha/status` reports `reachable: false` without any network call
+- `HOMENOOK_HA_TOKEN`: long-lived Home Assistant access token. Read from the
+  environment at launch only; it is never written to the repository, a schedule,
+  a binding, a log line or an API response (`/api/ha/status` reports
+  `token_configured` as a boolean and never the value)
 - `UHOME_SYNC_RECORD_CONTRACT_PATH` / `UHOME_SYNC_RECORD_SCHEMA_PATH`: override paths
   to bundled sync-record JSON contract and JSON Schema (defaults under
   `src/uhome_server/contracts/`)
@@ -54,6 +64,20 @@ JELLYFIN_API_KEY=replace-with-real-key
 HDHOMERUN_HOST=192.168.1.50
 HA_BRIDGE_ENABLED=false
 ```
+
+### Home Assistant gateway (optional)
+
+```env
+HOMENOOK_ENABLE_HA=0
+HOMENOOK_HA_URL=http://homeassistant.local:8123
+HOMENOOK_HA_TOKEN=replace-with-long-lived-token
+```
+
+Leaving `HOMENOOK_HA_URL` empty keeps the gateway offline: `/api/ha/status` and
+`/api/ha/readiness` still answer `200` with `reachable: false` and never open a
+socket. The pilot refuses every device action until one `light` device in
+`matter/src/home-assistant-bridge-definition.json` is set to `approved: true`;
+see `docs/decisions/HOME-ASSISTANT-BRIDGE.md`.
 
 ## systemd Integration
 

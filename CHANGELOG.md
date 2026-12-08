@@ -11,7 +11,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Home Assistant gateway pilot contract (round 5): `matter/src/home-assistant-bridge-definition.json`
+  is now `0.2.0` and declares an `http-rest` transport, exactly one `light`
+  device, two entity-scoped actions (`ha.device.turn_on`, `ha.device.turn_off`)
+  and a bounded confirmation policy (3 attempts, 500/1000/2000 ms backoff, 5 s
+  deadline, state read before retry). Every existing `uhome.*` allowlist entry and
+  entity is unchanged (D2 compatibility).
+- `uhome_server.services.home_assistant.transport`: bounded REST transport
+  (`httpx`) with token redaction, retries limited to connect/timeout failures,
+  a state read before each retry and a 1.5 s readiness probe that never raises.
+- `uhome_server.services.home_assistant.pilot`: one allowlisted light action that
+  refuses any entity which is not both allowlisted and operator-approved before
+  touching the transport, then records acceptance and confirmation separately.
+  An accepted call whose state never matches ends as `unconfirmed`.
+- `GET /api/ha/readiness`: per-prerequisite pilot readiness behind a TTL-cached
+  probe, reporting `gate_c_status: "queued"` because no matrix has been run.
+- `HOMENOOK_HA_URL` and `HOMENOOK_HA_TOKEN` in `docs/ENVIRONMENT-CONFIGURATION.md`
+  and `config/environment.example.env`.
+
 ### Changed
+
+- `HOMENOOK_ENABLE_HA` now enables the bridge service, not just the mounted routes,
+  so `HOMENOOK_ENABLE_HA=1` alone can no longer produce `/api/ha` routes that
+  report `disabled`. `HA_BRIDGE_ENABLED` and the stored `ha_bridge_enabled` key
+  still work.
+- `GET /api/ha/status` reports HA reachability (`reachable`, `api_version`,
+  `checked_at`, `latency_ms`) instead of echoing enablement. The change is
+  additive; every previous key is still present.
+
+### Fixed
 
 - Naming audit closed: the console CSS override comment still used the retired
   product spelling and now reads `HomeNook`, and the package description and
