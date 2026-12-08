@@ -711,8 +711,8 @@ func init() {
 ### Fresh Install with HA Embed
 
 ```bash
-# 1. Install HomeNook core
-./scripts/install.sh
+# 1. Install HomeNook core from a verified bundle (see docs/INSTALLER.md)
+sudo bash scripts/install.sh --bundle-dir <bundle> --probe <probe.json>
 
 # 2. Install integrations (including HA)
 ./scripts/install-integrations.sh

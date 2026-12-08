@@ -1,36 +1,61 @@
-# HomeNook Installer — Linux Mint Cinnamon
+# HomeNook Installer — verified bundle
 
-**Target:** Linux Mint 21.x/22.x with Cinnamon desktop
-**Status:** active
-**Last updated:** 2026-07-08
+**Target:** Linux x86-64 host with a graphical session (Linux Mint Cinnamon reference)
+**Status:** active — bundle path first pass; host acceptance outstanding
+**Last updated:** 2026-12-08
 
 ---
 
 ## Overview
 
-The HomeNook installer deploys the full stack on a fresh Linux Mint Cinnamon machine:
+The installer consumes a **verified uHOME bundle** and never copies a source
+tree. It runs the same five commands a manual or Sonic install runs:
 
-- **Jellyfin** — media server (optional, can skip with `SKIP_JELLYFIN=1`)
-- **HomeNook API** — Python HTTP server on port 7890
-- **HomeNook Console** — Vue 3 SPA served by nginx on port 8080
-- **systemd** — both services managed as system units
+```
+verify-bundle -> plan -> stage -> execute-stage -> apply-target
+```
 
-Sonic Home Express has been separated into its own experimental lane/project and is no longer part of the core HomeNook installer.
+- **Bundle** — `uhome-bundle.json` plus per-component `sha256` digests,
+  provenance, licence and source URL (see
+  [RELEASE-POLICY](./RELEASE-POLICY.md#distribution-artifact-contract-shared-with-sonic))
+- **HomeNook API** — `uhome_server` served by uvicorn on port 7890 from
+  `/opt/homenook/venv`
+- **HomeNook Console** — built Vue 3 SPA served by nginx on port 8080
+- **systemd** — `homenook-server.service`
+
+Sonic Home Express remains a separate lane. The bundle contract is shared; the
+executor is not duplicated.
 
 ---
 
 ## Quick Install
 
 ```bash
-# Clone the repo
-git clone https://github.com/fredporter/HomeNook.git
-cd HomeNook
+# 1. Product-owned Python environment (gitignored, required by the installer)
+UDOS_USE_SHARED_RESOURCES=0 bash scripts/run-uhome-server-checks.sh
 
-# Install (requires sudo)
-sudo bash scripts/install.sh
+# 2. Build the console (needs the sibling uCore token package at build time)
+(cd apps/console && npm run build)
+
+# 3. Verify + plan only — no root, nothing written outside the work dir
+bash scripts/install.sh --dry-run \
+  --bundle-dir /path/to/verified-bundle \
+  --probe path/to/probe.json
+
+# 4. Install (requires sudo)
+sudo bash scripts/install.sh \
+  --bundle-dir /path/to/verified-bundle \
+  --probe path/to/probe.json
 ```
 
-After install, open `http://localhost:8080` in your browser.
+A repository example bundle is a **fixture**: its payloads are README stubs. It
+is refused unless you rehearse explicitly:
+
+```bash
+bash scripts/install.sh --dry-run --allow-synthetic \
+  --bundle-dir examples/installer/bundles/standalone \
+  --probe examples/installer/probes/standalone-linux.json
+```
 
 ---
 
@@ -39,39 +64,49 @@ After install, open `http://localhost:8080` in your browser.
 | Component | Path | Port |
 |---|---|---|
 | HomeNook root | `/opt/homenook/` | — |
-| API server | `/opt/homenook/server/api/main.py` | 7890 |
+| Bundle components | promoted per the manifest's `install_target` | — |
+| Runtime venv | `/opt/homenook/venv/` | — |
 | Console (built) | `/opt/homenook/apps/console/dist/` | 8080 (nginx) |
-| Config file | `/opt/homenook/config/environment.env` | — |
-| Media vault | `/home/homenook/media/` (movies, tv, music) | — |
+| Server state | `UDOS_HOME=/opt/homenook/state` (unit env) | — |
 | systemd unit | `/etc/systemd/system/homenook-server.service` | — |
 | nginx site | `/etc/nginx/sites-available/homenook` | — |
 | udev rules | `/etc/udev/rules.d/99-uhome.rules` | — |
 | System user | `homenook` (no login shell) | — |
 
+The media root is **not** created and never modified by the installer. Point it
+at your existing vault with `HOMENOOK_MEDIA_ROOT`.
+
 ---
 
 ## Customizing the Install
 
-Environment variables control the installer:
-
 ```bash
 # Custom user and paths
-sudo HOMENOOK_USER=media HOMENOOK_MEDIA_ROOT=/mnt/nas/media bash scripts/install.sh
+sudo HOMENOOK_USER=media HOMENOOK_MEDIA_ROOT=/mnt/nas/media \
+  bash scripts/install.sh --bundle-dir /srv/bundles/uhome-001 --probe probe.json
 
-# Skip Jellyfin (if you already have a media server)
-sudo SKIP_JELLYFIN=1 bash scripts/install.sh
+# Custom port
+sudo HOMENOOK_PORT=9000 bash scripts/install.sh --bundle-dir ... --probe probe.json
 
-# Custom ports
-sudo HOMENOOK_PORT=9000 bash scripts/install.sh
+# Rehearse without touching the host
+bash scripts/install.sh --dry-run --bundle-dir ... --probe probe.json
 ```
 
 | Variable | Default | Description |
 |---|---|---|
 | `HOMENOOK_USER` | `homenook` | System service user |
 | `HOMENOOK_HOME` | `/opt/homenook` | Install root |
-| `HOMENOOK_MEDIA_ROOT` | `/home/homenook/media` | Media vault path |
+| `HOMENOOK_MEDIA_ROOT` | `/home/homenook/media` | Media vault path (never created here) |
 | `HOMENOOK_PORT` | `7890` | API listen port |
-| `SKIP_JELLYFIN` | `0` | Set to `1` to skip Jellyfin installation |
+
+| Flag | Effect |
+|---|---|
+| `--bundle-dir DIR` | Required. Bundle directory containing `uhome-bundle.json` |
+| `--probe FILE` | Hardware probe JSON (default: bundled standalone probe) |
+| `--allow-synthetic` | Rehearse with a repository fixture bundle |
+| `--dry-run` | Verify + plan only; no root needed |
+| `--skip-host-wiring` | Stage/promote only; skip venv, systemd, nginx, udev |
+| `--work-dir DIR` | Stage/target scratch directory |
 
 ---
 
@@ -96,14 +131,16 @@ sudo systemctl status homenook-server
 ## Uninstalling
 
 ```bash
-# Remove services and config (keeps /opt/homenook and media vault)
+# Remove units, nginx site and udev rules (keeps /opt/homenook and all media)
 sudo bash scripts/uninstall.sh
 
 # Full purge — removes /opt/homenook and the homenook user
 sudo bash scripts/uninstall.sh --purge
 ```
 
-Jellyfin, nginx, and system dependencies are NOT removed by the uninstaller (they may be used by other services).
+nginx is a shared service and is only reloaded, never stopped. Media outside
+`/opt/homenook` is never removed, not even with `--purge`. Jellyfin and system
+packages are left in place because other services may use them.
 
 ---
 
@@ -123,25 +160,28 @@ Jellyfin, nginx, and system dependencies are NOT removed by the uninstaller (the
 
 ```
 ┌─────────────────────────────────────────────────┐
-│  Linux Mint Cinnamon                            │
+│  Linux host with a graphical session            │
 │                                                  │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐       │
-│  │ nginx    │  │ HomeNook│  │ Jellyfin │       │
+│  │ nginx    │  │ HomeNook │  │ Jellyfin │       │
 │  │ :8080    │──│ API :7890│──│ :8096    │       │
-│  │ (console)│  │          │  │          │       │
+│  │ (console)│  │          │  │ (bundle) │       │
 │  └──────────┘  └──────────┘  └──────────┘       │
 │                      │                            │
 │               ┌──────┴──────┐                    │
 │               │ Home        │                    │
-│               │ Assistant   │                    │
-│               │ :8123       │                    │
+│               │ Assistant   │  optional, separate│
+│               │ :8123       │  product/repo      │
 │               └─────────────┘                    │
 │                                                  │
-│  /opt/homenook/   — install root                 │
-│  /home/homenook/  — media vault                  │
-│  ~/.uhomenook/    — SQLite state db              │
+│  /opt/homenook/            — install root        │
+│  /opt/homenook/state/      — UDOS_HOME (unit env)│
+│  /mnt/… or /home/homenook/ — media vault (yours) │
 └─────────────────────────────────────────────────┘
 ```
+
+State lives under `UDOS_HOME` (the unit sets `/opt/homenook/state`); nothing is
+written to a new directory under `$HOME`.
 
 ---
 
@@ -157,10 +197,11 @@ sudo journalctl -u homenook-server -n 30
 
 ### Console shows blank page
 ```bash
-# Ensure the Vue app was built
+# The installer ships built assets only; source is not installed.
 ls /opt/homenook/apps/console/dist/index.html
-# If missing, rebuild:
-cd /opt/homenook/apps/console && npm install && npm run build
+# If missing, rebuild in a checkout and re-run the installer:
+(cd apps/console && npm run build)
+sudo bash scripts/install.sh --bundle-dir <bundle> --probe <probe>
 ```
 
 ### Jellyfin not detected
@@ -171,4 +212,7 @@ sudo systemctl start jellyfin
 ```
 
 ### Non-Mint OS
-The installer checks for Mint in `/etc/os-release`. If you're on another Debian-based distro, it will prompt for confirmation. For non-Debian systems, manual installation is required — see `docs/SETUP.md` for the manual dev setup guide.
+The installer no longer probes for a Mint release: it verifies the bundle and
+plans against the hardware probe you supply, so any Linux host that satisfies
+the probe is installable. Non-Linux hosts cannot be installed (no systemd). For
+a development setup see `docs/DEVELOPMENT.md`.

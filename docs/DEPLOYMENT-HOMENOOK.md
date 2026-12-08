@@ -59,11 +59,13 @@ ffmpeg -version
 git clone https://github.com/fredporter/HomeNook.git
 cd HomeNook
 
-# Run installation script
-./scripts/install.sh
+# Prepare the product-owned environment and console assets
+UDOS_USE_SHARED_RESOURCES=0 bash scripts/run-uhome-server-checks.sh
+(cd apps/console && npm run build)
 
-# Start services
-./scripts/start.sh
+# Dry-run against a verified bundle, then install (requires sudo)
+bash scripts/install.sh --dry-run --bundle-dir <bundle> --probe <probe.json>
+sudo bash scripts/install.sh --bundle-dir <bundle> --probe <probe.json>
 ```
 
 ### Method 2: Manual Installation
