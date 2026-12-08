@@ -6,6 +6,11 @@ tiny, deterministic tar.gz whose bytes depend only on the component identity.
 Running this script is idempotent, so the hashes committed in
 `examples/installer/bundles/*/uhome-bundle.json` can be reproduced on any machine
 and the example bundles verify on a fresh clone.
+
+Every manifest is stamped `synthetic: true` and every component carries the
+reserved `synthetic-fixture` provenance marker, so verification can never mistake
+these fixtures for distributable artifacts (see
+`uhome_server.installer.bundle.verify_bundle`).
 """
 
 from __future__ import annotations
@@ -14,20 +19,30 @@ import gzip
 import hashlib
 import io
 import json
+import sys
 import tarfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BUNDLES_ROOT = REPO_ROOT / "examples" / "installer" / "bundles"
 
-README_TEMPLATE = """HomeNook example component payload
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from uhome_server.installer.bundle import (  # noqa: E402
+    SYNTHETIC_LICENCE,
+    SYNTHETIC_PROVENANCE,
+)
+
+README_TEMPLATE = """HomeNook example component payload — SYNTHETIC FIXTURE
 component: {component_id}
 display name: {display_name}
 version: {version}
 bundle: {bundle_id}
+provenance: synthetic-fixture
 
-This is a deterministic fixture for the installer examples, not a vendored
-binary. Regenerate with scripts/build_example_bundles.py.
+This is a deterministic stub for the installer examples, NOT a vendored binary
+and NOT a distributable artifact. It contains no executable code. Regenerate with
+scripts/build_example_bundles.py.
 """
 
 
@@ -58,7 +73,11 @@ def rebuild(bundle_dir: Path) -> None:
     manifest_path = bundle_dir / "uhome-bundle.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     bundle_id = manifest["bundle_id"]
+    manifest["synthetic"] = True
     for component in manifest.get("components", []):
+        component["provenance"] = SYNTHETIC_PROVENANCE
+        component["licence"] = SYNTHETIC_LICENCE
+        component["source_url"] = ""  # a fixture has no upstream to point at
         artifact = bundle_dir / component["artifact_path"]
         artifact.parent.mkdir(parents=True, exist_ok=True)
         data = payload_bytes(component, bundle_id)

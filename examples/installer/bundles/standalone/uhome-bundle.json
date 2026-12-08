@@ -23,36 +23,49 @@
       "display_name": "Jellyfin",
       "version": "10.9.0",
       "artifact_path": "components/jellyfin/payload.tar.gz",
-      "sha256": "7dcc6a0d5ca45bb21cf9abbe102e992a367b46741a12f3d3ec36c0ae9d9dddd3",
+      "sha256": "119cf5a7eda953b208d564e14648e3f7a1b82a6fee34f9746dbae4439dcf3161",
       "install_target": "/opt/uhome/jellyfin",
-      "optional": false
+      "optional": false,
+      "provenance": "synthetic-fixture",
+      "licence": "none (synthetic stub)",
+      "source_url": ""
     },
     {
       "component_id": "comskip",
       "display_name": "Comskip",
       "version": "0.82.0",
       "artifact_path": "components/comskip/payload.tar.gz",
-      "sha256": "9794b43284d96ea89a7e7665e23b3726aba9b829e0a9b9fdd9e276919b6c96ad",
+      "sha256": "35171fa6ff3dad2f81e58076150caa594735565aa4c8bf48ef97cc241bb25854",
       "install_target": "/opt/uhome/comskip",
-      "optional": false
+      "optional": false,
+      "provenance": "synthetic-fixture",
+      "licence": "none (synthetic stub)",
+      "source_url": ""
     },
     {
       "component_id": "hdhomerun_config",
       "display_name": "HDHomeRun Config",
       "version": "1.0.0",
       "artifact_path": "components/hdhomerun_config/payload.tar.gz",
-      "sha256": "7224701f8bf6383fc214298afcc5f10e069057c4a4292a8a48c506ce269a8337",
+      "sha256": "88f441054f95f431339bbf5b2e8cffe2ee65e2bab39eb807922663afb145d358",
       "install_target": "/opt/uhome/hdhomerun_config",
-      "optional": false
+      "optional": false,
+      "provenance": "synthetic-fixture",
+      "licence": "none (synthetic stub)",
+      "source_url": ""
     },
     {
       "component_id": "udos_uhome",
       "display_name": "uHOME Runtime",
       "version": "1.0.0",
       "artifact_path": "components/udos_uhome/payload.tar.gz",
-      "sha256": "a026881b70b4aea7090cd286aae43b204cdfca05aba299be2a9ce313b0e77610",
+      "sha256": "2536456c4064417f8eb1088c754412e5e497b9c35bf669254fe657ad9914f41b",
       "install_target": "/opt/uhome/udos_uhome",
-      "optional": false
+      "optional": false,
+      "provenance": "synthetic-fixture",
+      "licence": "none (synthetic stub)",
+      "source_url": ""
     }
-  ]
+  ],
+  "synthetic": true
 }

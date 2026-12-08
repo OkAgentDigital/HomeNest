@@ -76,6 +76,8 @@ def _write_bundle(bundle_dir: Path) -> None:
                 install_target="/opt/uhome/jellyfin",
             )
         ],
+        # A test fixture: fake payload, no upstream provenance.
+        synthetic=True,
     )
     write_bundle_manifest(bundle_dir, manifest)
 
@@ -202,6 +204,44 @@ def test_installer_verify_bundle_cli_missing_manifest(tmp_path):
     assert code == 1
     payload = json.loads(output_path.read_text(encoding="utf-8"))
     assert payload["valid"] is False
+
+
+def test_installer_verify_bundle_cli_defaults_to_fixture_verification(tmp_path):
+    bundle_dir = tmp_path / "bundle"
+    _write_bundle(bundle_dir)
+    output_path = tmp_path / "verify.json"
+
+    code = installer_main(
+        ["verify-bundle", "--bundle-dir", str(bundle_dir), "--output", str(output_path)]
+    )
+
+    assert code == 0
+    payload = json.loads(output_path.read_text(encoding="utf-8"))
+    assert payload["valid"] is True
+    assert payload["synthetic"] is True
+    assert payload["distributable_gaps"] == []
+
+
+def test_installer_verify_bundle_cli_strict_rejects_a_fixture(tmp_path):
+    bundle_dir = tmp_path / "bundle"
+    _write_bundle(bundle_dir)
+    output_path = tmp_path / "verify.json"
+
+    code = installer_main(
+        [
+            "verify-bundle",
+            "--bundle-dir",
+            str(bundle_dir),
+            "--require-distributable",
+            "--output",
+            str(output_path),
+        ]
+    )
+
+    assert code == 1
+    payload = json.loads(output_path.read_text(encoding="utf-8"))
+    assert payload["valid"] is False
+    assert payload["distributable_gaps"]
 
 
 def test_contracts_sync_record_cli(tmp_path):

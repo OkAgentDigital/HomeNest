@@ -49,6 +49,7 @@ def _minimal_manifest(bundle_dir: Path) -> UHOMEBundleManifest:
         sonic_version="1.3.1",
         schema_version=BUNDLE_SCHEMA_VERSION,
         created_at="2026-02-23T00:00:00Z",
+        synthetic=True,
         host_profile=UHOMEHostProfileRef(
             profile_id="standalone-linux",
             display_name="Standalone Linux Host",
@@ -131,6 +132,7 @@ def test_verify_bundle_missing_artifact(tmp_path):
         sonic_version="1.3.1",
         schema_version=BUNDLE_SCHEMA_VERSION,
         created_at="2026-02-23T00:00:00Z",
+        synthetic=True,
         components=[
             UHOMEBundleComponent(
                 component_id="comskip",

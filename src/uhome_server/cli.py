@@ -129,6 +129,14 @@ def installer_main(argv: list[str] | None = None) -> int:
     verify_parser.add_argument(
         "--bundle-dir", required=True, help="Directory containing uhome-bundle.json."
     )
+    verify_parser.add_argument(
+        "--require-distributable",
+        action="store_true",
+        help=(
+            "Reject fixtures and bundles with missing provenance/licence/digest. "
+            "Bundles marked synthetic are otherwise verified as fixtures."
+        ),
+    )
     verify_parser.add_argument("--output", help="Optional path to write the JSON result.")
 
     plan_parser = subparsers.add_parser(
@@ -271,17 +279,27 @@ def installer_main(argv: list[str] | None = None) -> int:
         manifest = read_bundle_manifest(bundle_dir)
         if manifest is None:
             _write_output(
-                {"valid": False, "missing": ["uhome-bundle.json"], "corrupt": [], "warnings": []},
+                {
+                    "valid": False,
+                    "missing": ["uhome-bundle.json"],
+                    "corrupt": [],
+                    "warnings": [],
+                    "distributable_gaps": [],
+                },
                 args.output,
             )
             return 1
-        result = verify_bundle(manifest, bundle_dir)
+        result = verify_bundle(
+            manifest, bundle_dir, require_distributable=(True if args.require_distributable else None)
+        )
         _write_output(
             {
                 "valid": result.valid,
+                "synthetic": manifest.synthetic,
                 "missing": result.missing,
                 "corrupt": result.corrupt,
                 "warnings": result.warnings,
+                "distributable_gaps": result.distributable_gaps,
             },
             args.output,
         )

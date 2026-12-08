@@ -51,6 +51,7 @@ def _bundle(bundle_dir: Path) -> None:
         sonic_version="1.3.1",
         schema_version=BUNDLE_SCHEMA_VERSION,
         created_at="2026-03-08T00:00:00Z",
+        synthetic=True,
         host_profile=UHOMEHostProfileRef(
             profile_id="standalone-linux",
             display_name="Standalone Linux Host",

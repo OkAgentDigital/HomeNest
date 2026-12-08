@@ -13,6 +13,12 @@ ROLLBACK_FILENAME = "rollback.json"
 BUNDLE_SCHEMA_VERSION = "1.0"
 UHOME_COMPONENT_IDS = ["jellyfin", "comskip", "hdhomerun_config", "udos_uhome"]
 
+#: Provenance markers reserved for repository fixtures. A component carrying one
+#: of these is a deterministic stub, not a vendored binary, and may never be
+#: treated as a distributable artifact.
+SYNTHETIC_PROVENANCE = "synthetic-fixture"
+SYNTHETIC_LICENCE = "none (synthetic stub)"
+
 
 @dataclass
 class UHOMEHostProfileRef:
@@ -32,6 +38,30 @@ class UHOMEBundleComponent:
     sha256: str
     install_target: str
     optional: bool = False
+    # Provenance is additive and optional on read, so v1.0 manifests still load.
+    # ``None`` means "not declared"; the string ``""`` means "declared empty".
+    provenance: str = ""
+    licence: str = ""
+    source_url: str = ""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "UHOMEBundleComponent":
+        return cls(
+            component_id=data["component_id"],
+            display_name=data.get("display_name", data["component_id"]),
+            version=str(data.get("version", "")),
+            artifact_path=data["artifact_path"],
+            sha256=data.get("sha256", ""),
+            install_target=data.get("install_target", ""),
+            optional=bool(data.get("optional", False)),
+            provenance=data.get("provenance", ""),
+            licence=data.get("licence", ""),
+            source_url=data.get("source_url", ""),
+        )
+
+    @property
+    def is_synthetic(self) -> bool:
+        return self.provenance == SYNTHETIC_PROVENANCE
 
 
 @dataclass
@@ -65,13 +95,18 @@ class UHOMEBundleManifest:
     components: list[UHOMEBundleComponent] = field(default_factory=list)
     rollback_token: str = ""
     notes: str = ""
+    #: True for repository fixtures whose payloads are deterministic stubs.
+    synthetic: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "UHOMEBundleManifest":
-        components = [UHOMEBundleComponent(**component) for component in data.get("components", [])]
+        components = [
+            UHOMEBundleComponent.from_dict(component)
+            for component in data.get("components", [])
+        ]
         host_profile_data = data.get("host_profile")
         return cls(
             bundle_id=data["bundle_id"],
@@ -87,6 +122,7 @@ class UHOMEBundleManifest:
             components=components,
             rollback_token=data.get("rollback_token", ""),
             notes=data.get("notes", ""),
+            synthetic=bool(data.get("synthetic", False)),
         )
 
 
@@ -145,9 +181,51 @@ class BundleVerifyResult:
     missing: list[str] = field(default_factory=list)
     corrupt: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    #: Reasons a bundle cannot be distributed: absent provenance, licence,
+    #: version or digest. Empty for a complete artifact and for fixtures.
+    distributable_gaps: list[str] = field(default_factory=list)
 
 
-def verify_bundle(manifest: UHOMEBundleManifest, bundle_dir: Path) -> BundleVerifyResult:
+def _distributable_gaps(manifest: UHOMEBundleManifest) -> list[str]:
+    """Return why this bundle is not a distributable artifact.
+
+    A bundle that declares itself ``synthetic`` is a repository fixture: its
+    payloads are deterministic stubs, so it verifies on digests alone and is
+    never presented as a release artifact. Anything else must carry provenance,
+    licence, version and digest for every non-optional component.
+    """
+    if manifest.synthetic:
+        return ["bundle is marked synthetic; payloads are fixtures, not distributable artifacts"]
+    gaps: list[str] = []
+    for component in manifest.components:
+        if component.optional:
+            continue
+        label = component.component_id
+        if not component.version.strip():
+            gaps.append(f"{label}: missing version")
+        if not component.sha256.strip():
+            gaps.append(f"{label}: missing sha256 digest")
+        if not component.provenance.strip():
+            gaps.append(f"{label}: missing provenance")
+        elif component.is_synthetic:
+            gaps.append(f"{label}: synthetic fixture payload")
+        if not component.licence.strip():
+            gaps.append(f"{label}: missing licence")
+        if not component.source_url.strip():
+            gaps.append(f"{label}: missing source_url")
+    return gaps
+
+
+def verify_bundle(
+    manifest: UHOMEBundleManifest,
+    bundle_dir: Path,
+    require_distributable: bool | None = None,
+) -> BundleVerifyResult:
+    """Verify a bundle's artifacts and, by default, its distributability.
+
+    ``require_distributable`` defaults to ``not manifest.synthetic``: fixtures
+    verify on digests, real bundles must also be provenance-complete.
+    """
     missing: list[str] = []
     corrupt: list[str] = []
     warnings: list[str] = []
@@ -167,6 +245,13 @@ def verify_bundle(manifest: UHOMEBundleManifest, bundle_dir: Path) -> BundleVeri
             continue
         if component.sha256 and not verify_checksum(artifact, component.sha256):
             corrupt.append(component.component_id)
+
+    strict = (not manifest.synthetic) if require_distributable is None else require_distributable
+    gaps = _distributable_gaps(manifest) if strict else []
     return BundleVerifyResult(
-        valid=(not missing and not corrupt), missing=missing, corrupt=corrupt, warnings=warnings
+        valid=(not missing and not corrupt and not gaps),
+        missing=missing,
+        corrupt=corrupt,
+        warnings=warnings,
+        distributable_gaps=gaps,
     )
