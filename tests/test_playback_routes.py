@@ -333,7 +333,9 @@ def _stub_sessions(monkeypatch, sessions):
     monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout=None: _StubResponse(sessions))
 
 
-def test_playback_reconcile_route_acknowledges_session(app_client, monkeypatch, configured_jellyfin):
+def test_playback_reconcile_route_acknowledges_session(
+    app_client, monkeypatch, configured_jellyfin
+):
     _stub_sessions(
         monkeypatch,
         [
@@ -392,4 +394,3 @@ def test_playback_reconcile_route_with_no_handoffs(app_client, monkeypatch):
     assert data["success"] is True
     assert data["reconciled"] == 0
     assert "timestamp" in data
-

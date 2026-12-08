@@ -59,9 +59,7 @@ def create_playback_routes(auth_guard: Optional[Callable] = None) -> APIRouter:
     @router.post("/reconcile", dependencies=dependencies)
     async def reconcile(request: Optional[PlaybackReconcileRequest] = None):
         """Advance queued handoffs against observed provider sessions."""
-        result = playback.reconcile(
-            timeout_seconds=request.timeout_seconds if request else None
-        )
+        result = playback.reconcile(timeout_seconds=request.timeout_seconds if request else None)
         result["timestamp"] = utc_now_iso_z()
         return result
 

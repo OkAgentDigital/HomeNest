@@ -268,4 +268,3 @@ def test_launch_requires_a_display_when_asked(tmp_path: Path, monkeypatch):
         runner.launch_session("steam-console", require_display=True)
     assert runner.active_session is None
     assert runner.current_focus == "uhome-console"
-

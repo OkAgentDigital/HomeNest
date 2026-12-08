@@ -104,8 +104,7 @@ class UHOMEBundleManifest:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "UHOMEBundleManifest":
         components = [
-            UHOMEBundleComponent.from_dict(component)
-            for component in data.get("components", [])
+            UHOMEBundleComponent.from_dict(component) for component in data.get("components", [])
         ]
         host_profile_data = data.get("host_profile")
         return cls(

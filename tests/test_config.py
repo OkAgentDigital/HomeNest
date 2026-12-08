@@ -104,4 +104,3 @@ def test_udos_home_defaults_to_the_ecosystem_location(monkeypatch, tmp_path):
     monkeypatch.setattr("uhome_server.config.Path.home", lambda: tmp_path / "home")
 
     assert get_udos_home() == tmp_path / "home" / "Code" / ".udos"
-

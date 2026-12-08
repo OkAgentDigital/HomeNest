@@ -153,6 +153,7 @@ def test_copied_bundle_with_a_tampered_component_is_rejected(tmp_path):
     assert result.valid is False
     assert result.corrupt == ["comskip"]
 
+
 # ── Synthetic fixtures vs. distributable artifacts (P2-1) ───────────────────
 
 
@@ -297,4 +298,3 @@ def test_a_real_bundle_without_a_digest_cannot_verify():
         result = verify_bundle(manifest, bundle_dir)
         assert result.valid is False
         assert any("missing sha256 digest" in gap for gap in result.distributable_gaps)
-

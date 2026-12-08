@@ -290,7 +290,9 @@ def installer_main(argv: list[str] | None = None) -> int:
             )
             return 1
         result = verify_bundle(
-            manifest, bundle_dir, require_distributable=(True if args.require_distributable else None)
+            manifest,
+            bundle_dir,
+            require_distributable=(True if args.require_distributable else None),
         )
         _write_output(
             {

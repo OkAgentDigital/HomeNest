@@ -92,6 +92,7 @@ def test_state_directory_under_udos_home(tmp_path, monkeypatch):
     # Must NOT have created legacy repo memory
     assert not (repo_root / "memory").exists()
 
+
 # ── Handoff reconciliation (P1-1) ─────────────────────────────────────────
 #
 # The provider is never contacted: every test stubs urllib.request.urlopen, so
@@ -264,4 +265,3 @@ def test_reconcile_with_an_empty_queue_reports_nothing(tmp_path, monkeypatch):
     monkeypatch.setenv("UDOS_HOME", str(tmp_path / "udos_home"))
     service = PlaybackService(repo_root=tmp_path / "repo")
     assert service.reconcile() == {"success": True, "reconciled": 0, "results": [], "queue": []}
-
