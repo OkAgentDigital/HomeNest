@@ -23,12 +23,20 @@ def create_ha_routes(auth_guard=None) -> APIRouter:
 
     @router.get("/status")
     async def ha_status():
+        svc = get_ha_service()
         workspace = get_template_workspace_service(get_repo_root())
+        probe = await svc.probe()
         return {
-            **get_ha_service().status(),
+            **svc.status(probe=probe),
             "template_workspace": workspace.component_contract("uhome"),
             "template_workspace_state": workspace.component_snapshot("uhome"),
         }
+
+    @router.get("/readiness")
+    async def ha_readiness():
+        """Per-prerequisite pilot readiness. Read-only; never attempts a device action."""
+        svc = get_ha_service()
+        return await svc.readiness()
 
     @router.get("/discover", dependencies=dependencies)
     async def ha_discover():
@@ -48,8 +56,9 @@ def create_ha_routes(auth_guard=None) -> APIRouter:
         if not svc.is_enabled():
             raise HTTPException(status_code=503, detail="Home Assistant bridge is disabled.")
         try:
-            result = svc.execute_command(payload.command, payload.params)
+            result = await svc.execute_async(payload.command, payload.params)
         except ValueError as exc:
+            # Includes PilotRefused: an entity that is not allowlisted and approved.
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"success": True, "result": result}
 

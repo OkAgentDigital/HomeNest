@@ -1,14 +1,24 @@
 from __future__ import annotations
 
+import asyncio
 import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from uhome_server.config import load_home_assistant_bridge_definition
 from uhome_server.routes import home_assistant as routes
 from uhome_server.services import home_assistant_service as svc_module
+from uhome_server.services.home_assistant.pilot import (
+    OUTCOME_CONFIRMED,
+    OUTCOME_REFUSED,
+    PilotRefused,
+)
+from uhome_server.services.home_assistant.transport import ProbeResult, ServiceCallResult
+from uhome_server.services.home_assistant_service import HomeAssistantService
 
 
 def _app() -> TestClient:
@@ -281,3 +291,225 @@ class TestUHomeLauncher:
         ]
         assert stopped["success"] is True
         assert stopped["active_presentation"] is None
+
+
+# ── Round 5: reachability, readiness and the pilot action path ──────────────
+
+
+class FakeGatewayTransport:
+    """Duck-typed transport: scripted probe, scripted states, one call record."""
+
+    def __init__(self, *, reachable=False, api_version=None, states=None, accepted=True):
+        self.reachable = reachable
+        self.api_version = api_version
+        self.states = list(states or [{"entity_id": "light.pilot", "state": "off"}])
+        self.accepted = accepted
+        self.probe_calls = 0
+        self.calls = []
+        self.state_reads = []
+
+    async def probe(self):
+        self.probe_calls += 1
+        return ProbeResult(
+            reachable=self.reachable,
+            api_version=self.api_version,
+            status_code=200 if self.reachable else None,
+            checked_at="2026-11-28T10:00:00Z",
+            latency_ms=1.0,
+        )
+
+    async def get_state(self, entity_id):
+        self.state_reads.append(entity_id)
+        if len(self.states) == 1:
+            return self.states[0]
+        return self.states.pop(0)
+
+    async def call_service(self, domain, service, entity_id=None, data=None):
+        self.calls.append((domain, service, entity_id))
+        return ServiceCallResult(
+            domain=domain,
+            service=service,
+            entity_id=entity_id,
+            accepted=self.accepted,
+            status_code=200 if self.accepted else 503,
+            error=None if self.accepted else "HTTP 503: down",
+            retryable=not self.accepted,
+            attempts=1,
+            started_at="2026-11-28T10:00:00Z",
+            finished_at="2026-11-28T10:00:01Z",
+            latency_ms=2.0,
+        )
+
+
+def _gateway_service(transport, *, definition=None, ha_url="", ha_token=""):
+    return HomeAssistantService(
+        definition=definition,
+        transport=transport,
+        settings=SimpleNamespace(ha_url=ha_url, ha_token=ha_token),
+    )
+
+
+def _install_service(monkeypatch, service) -> None:
+    monkeypatch.setattr(routes, "get_ha_service", lambda: service)
+
+
+def _approved_definition():
+    definition = json.loads(json.dumps(load_home_assistant_bridge_definition()))
+    definition["devices"][0]["approved"] = True
+    return definition
+
+
+def test_status_reports_reachability_without_upgrading_enablement(monkeypatch):
+    transport = FakeGatewayTransport(reachable=False)
+    _install_service(monkeypatch, _gateway_service(transport))
+
+    body = _app().get("/api/ha/status").json()
+
+    assert body["reachable"] is False
+    assert body["enabled"] is False
+    assert body["ha_url_configured"] is False
+    assert body["token_configured"] is False
+    assert body["api_version"] is None
+    assert body["checked_at"] == "2026-11-28T10:00:00Z"
+    # Every pre-existing key survives the change.
+    for key in (
+        "bridge",
+        "version",
+        "status",
+        "enabled",
+        "command_allowlist_size",
+        "template_workspace",
+        "template_workspace_state",
+    ):
+        assert key in body
+
+
+def test_status_and_readiness_return_200_when_home_assistant_is_down(monkeypatch):
+    transport = FakeGatewayTransport(reachable=False)
+    _install_service(monkeypatch, _gateway_service(transport, ha_url="http://127.0.0.1:8123"))
+    client = _app()
+
+    assert client.get("/api/ha/status").status_code == 200
+    readiness = client.get("/api/ha/readiness")
+    assert readiness.status_code == 200
+    assert readiness.json()["reachable"] is False
+
+
+def test_readiness_names_the_blocking_prerequisites(monkeypatch):
+    transport = FakeGatewayTransport(reachable=False)
+    _install_service(monkeypatch, _gateway_service(transport))
+
+    body = _app().get("/api/ha/readiness").json()
+
+    assert body["ready"] is False
+    assert body["prerequisites"]["pilot_actions_allowlisted"] is True
+    assert body["blocking"] == [
+        "bridge_enabled",
+        "ha_url_configured",
+        "token_configured",
+        "ha_reachable",
+        "approved_light_declared",
+    ]
+    assert body["approved_entity_id"] is None
+    assert body["gate_c_status"] == "queued"
+
+
+def test_two_consecutive_requests_share_one_probe(monkeypatch):
+    transport = FakeGatewayTransport(reachable=True, api_version="2026.11.0")
+    _install_service(
+        monkeypatch, _gateway_service(transport, ha_url="http://ha.test:8123", ha_token="token")
+    )
+    client = _app()
+
+    first = client.get("/api/ha/readiness").json()
+    second = client.get("/api/ha/readiness").json()
+
+    assert transport.probe_calls == 1
+    assert first["reachable"] is True
+    assert second["reachable"] is True
+    assert first["api_version"] == "2026.11.0"
+
+
+def test_turn_on_is_refused_for_the_unapproved_placeholder(monkeypatch):
+    _monkeypatch_enabled(monkeypatch, True)
+    transport = FakeGatewayTransport()
+    _install_service(
+        monkeypatch, _gateway_service(transport, ha_url="http://ha.test:8123", ha_token="token")
+    )
+
+    response = _app().post("/api/ha/command", json={"command": "ha.device.turn_on"})
+
+    assert response.status_code == 400
+    assert "not approved" in response.json()["detail"]
+    assert transport.calls == []
+
+
+def test_turn_on_confirms_state_for_an_approved_light(monkeypatch):
+    _monkeypatch_enabled(monkeypatch, True)
+    transport = FakeGatewayTransport(
+        states=[
+            {"entity_id": "light.pilot", "state": "off"},
+            {"entity_id": "light.pilot", "state": "on"},
+        ]
+    )
+    _install_service(
+        monkeypatch,
+        _gateway_service(
+            transport,
+            definition=_approved_definition(),
+            ha_url="http://ha.test:8123",
+            ha_token="token",
+        ),
+    )
+
+    result = _app().post(
+        "/api/ha/command",
+        json={"command": "ha.device.turn_on", "params": {"idempotency_key": "route-1"}},
+    ).json()["result"]
+
+    assert result["outcome"] == OUTCOME_CONFIRMED
+    assert result["confirmed"] is True
+    assert result["acceptance"]["accepted"] is True
+    assert result["state_after"]["state"] == "on"
+    # The async path reached the transport exactly once.
+    assert len(transport.calls) == 1
+
+
+def test_command_is_503_when_the_bridge_is_disabled(monkeypatch):
+    _monkeypatch_enabled(monkeypatch, False)
+    transport = FakeGatewayTransport()
+    _install_service(
+        monkeypatch, _gateway_service(transport, ha_url="http://ha.test:8123", ha_token="token")
+    )
+
+    response = _app().post("/api/ha/command", json={"command": "ha.device.turn_on"})
+
+    assert response.status_code == 503
+    assert transport.calls == []
+
+
+def test_state_read_returns_the_observed_state_without_a_service_call(monkeypatch):
+    _monkeypatch_enabled(monkeypatch, True)
+    transport = FakeGatewayTransport(states=[{"entity_id": "light.pilot", "state": "off"}])
+    _install_service(
+        monkeypatch, _gateway_service(transport, ha_url="http://ha.test:8123", ha_token="token")
+    )
+
+    result = _app().post("/api/ha/command", json={"command": "ha.state.read"}).json()["result"]
+
+    assert result["reachable"] is True
+    assert result["state"]["state"] == "off"
+    assert transport.calls == []
+
+
+def test_refusal_record_is_available_to_callers(monkeypatch):
+    transport = FakeGatewayTransport()
+    service = _gateway_service(transport, ha_url="http://ha.test:8123", ha_token="token")
+
+    with pytest.raises(PilotRefused) as excinfo:
+        asyncio.run(service.execute_async("ha.device.turn_on", {}))
+
+    assert excinfo.value.record["outcome"] == OUTCOME_REFUSED
+    assert transport.calls == []
+
+

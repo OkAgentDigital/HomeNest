@@ -31,6 +31,14 @@ REFUSAL_DEVICE_NOT_APPROVED = "device_not_approved"
 REFUSAL_DEVICE_MISSING = "device_not_declared"
 
 
+class PilotRefused(ValueError):
+    """A device action the definition does not permit. Carries the refusal record."""
+
+    def __init__(self, message: str, record: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.record: dict[str, Any] = record or {}
+
+
 def _state_summary(state: dict[str, Any] | None) -> dict[str, Any] | None:
     """The part of an entity state the receipt keeps."""
     if not isinstance(state, dict):
