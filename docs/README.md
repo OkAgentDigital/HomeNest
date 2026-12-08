@@ -9,6 +9,7 @@ Start with [Gemini handover](GEMINI-HANDOVER.md).
 - [Extraction inventory](EXTRACTION-INVENTORY-2026-09.json)
 - [Cleanup record](CLEANUP-HANDOVER-2026-09.json)
 - [HA/Matter ownership decision](decisions/D1-HA-MATTER-OWNERSHIP.md)
+- [Naming and compatibility decision](decisions/D2-NAMING-COMPATIBILITY.md)
 
 All other pre-revival guides/specifications describe historical attempts until
 explicitly adopted by these documents. Archived release/install commands are

@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > installable `uhome-server` package; the runtime reads the same value from the
 > installed distribution metadata. The repo-root `VERSION` file mirrors it.
 
+## [Unreleased]
+
+### Changed
+
+- Naming audit closed: the console CSS override comment still used the retired
+  product spelling and now reads `HomeNook`, and the package description and
+  keywords name `homenook`. The release gate asserts `homenook --version` before
+  the deprecated `uhome` alias. The alias and migration contract for the `uhome`
+  namespace is recorded in `docs/decisions/D2-NAMING-COMPATIBILITY.md` and
+  carried into the next round.
+
 ## [0.1.0] - 2026-11-25
 
 First published release, published from `main` as HomeNook v0.1.0. Earlier

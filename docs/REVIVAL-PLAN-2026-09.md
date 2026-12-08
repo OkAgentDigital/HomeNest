@@ -9,6 +9,9 @@ environment variables, endpoints, configuration and data paths before changing
 those contracts. Document any compatibility aliases, migrations and rollback
 steps. Keep historical records searchable under the names used at the time.
 
+The audit, the `home-nest` boundary and the aliases and migrations carried into
+the next round are recorded in `docs/decisions/D2-NAMING-COMPATIBILITY.md`.
+
 HomeNook owns the uDOS-facing Home Assistant gateway, Matter bridge contracts,
 deployment guidance and integration tests. This replaces the separate adapter
 ownership proposed in the September plan below. Upstream Home Assistant and
