@@ -6,7 +6,10 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 SHARED_PYTHON_BIN="${UDOS_SHARED_PYTHON_BIN:-}"
 USE_SHARED_RESOURCES="${UDOS_USE_SHARED_RESOURCES:-1}"
-VENV_DIR="${UDOS_VENV_DIR:-$HOME/.udos/venv/uhome-server}"
+# The baseline Python environment is strictly product-owned and gitignored
+# (workspace contract: `<repo>/.venv/`). CI and other callers override
+# UDOS_VENV_DIR; the default must not point at a shared ecosystem venv.
+VENV_DIR="${UDOS_VENV_DIR:-$REPO_ROOT/.venv}"
 PYTHON_BIN="$VENV_DIR/bin/python"
 
 cd "$REPO_ROOT"
