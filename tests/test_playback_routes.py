@@ -285,3 +285,111 @@ def test_playback_handoff_with_extra_params(app_client, tmp_path, monkeypatch, m
     queue = json.loads(queue_file.read_text())
     assert queue[0]["params"]["start_position"] == 120
     assert queue[0]["params"]["audio_track"] == "en"
+
+
+# ── Handoff reconciliation routes (P1-1) ──────────────────────────────────
+# The provider is stubbed in every case; Jellyfin is never contacted.
+
+
+class _StubConfig:
+    def __init__(self, values):
+        self._values = values
+
+    def get(self, key, default=None):
+        return self._values.get(key, default)
+
+
+class _StubResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def read(self):
+        return json.dumps(self._payload).encode()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+@pytest.fixture
+def configured_jellyfin(monkeypatch):
+    from uhome_server.services import playback_service
+
+    monkeypatch.setattr(
+        playback_service,
+        "_config",
+        _StubConfig(
+            {
+                "JELLYFIN_URL": "http://jellyfin.invalid:8096",
+                "JELLYFIN_API_KEY": "test_api_key",
+            }
+        ),
+    )
+
+
+def _stub_sessions(monkeypatch, sessions):
+    monkeypatch.setattr("urllib.request.urlopen", lambda url, timeout=None: _StubResponse(sessions))
+
+
+def test_playback_reconcile_route_acknowledges_session(app_client, monkeypatch, configured_jellyfin):
+    _stub_sessions(
+        monkeypatch,
+        [
+            {
+                "UserName": "alice",
+                "Client": "Jellyfin Web",
+                "NowPlayingItem": {"Id": "movie123", "Name": "Test Movie", "Type": "Movie"},
+            }
+        ],
+    )
+
+    handoff = app_client.post("/api/playback/handoff", json={"item_id": "movie123"})
+    assert handoff.status_code == 200
+    assert handoff.json()["acknowledged"] is False
+
+    response = app_client.post("/api/playback/reconcile", json={})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["reconciled"] == 1
+    assert data["results"][0]["status"] == "playing"
+    assert data["results"][0]["acknowledged"] is True
+    assert "timestamp" in data
+
+    queue = app_client.get("/api/playback/queue").json()
+    assert queue["queue"][0]["acknowledged"] is True
+
+
+def test_playback_reconcile_route_times_out(app_client, monkeypatch, configured_jellyfin):
+    _stub_sessions(monkeypatch, [])
+    app_client.post("/api/playback/handoff", json={"item_id": "movie456"})
+
+    response = app_client.post("/api/playback/reconcile", json={"timeout_seconds": 0})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["results"][0]["status"] == "timeout"
+    assert data["results"][0]["acknowledged"] is False
+    assert "movie456" in data["results"][0]["issue"]
+
+
+def test_playback_reconcile_route_reports_provider_error(
+    app_client, monkeypatch, configured_jellyfin
+):
+    def _raise(url, timeout=None):
+        raise OSError("timed out")
+
+    monkeypatch.setattr("urllib.request.urlopen", _raise)
+    app_client.post("/api/playback/handoff", json={"item_id": "movie789"})
+
+    data = app_client.post("/api/playback/reconcile", json={}).json()
+    assert data["results"][0]["status"] == "failed"
+    assert "timed out" in data["results"][0]["issue"]
+
+
+def test_playback_reconcile_route_with_no_handoffs(app_client, monkeypatch):
+    data = app_client.post("/api/playback/reconcile", json={}).json()
+    assert data["success"] is True
+    assert data["reconciled"] == 0
+    assert "timestamp" in data
+

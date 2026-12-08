@@ -19,6 +19,12 @@ _DEFAULT_TARGET_CLIENT = "default"
 _DEFAULT_PRESENTATION_MODE = "auto"
 _PRESENTATION_MODES = {"auto", "kiosk", "desktop"}
 
+#: A queued handoff that no provider session reports within this window is
+#: resolved as ``timeout`` rather than sitting at ``queued`` for ever.
+_HANDOFF_TIMEOUT_SECONDS = 30.0
+#: Statuses that reconcile() never revisits.
+_HANDOFF_TERMINAL_STATUSES = {"playing", "timeout", "failed", "cancelled"}
+
 
 def _playback_queue_path() -> Path:
     from uhome_server.config import get_homenook_state_dir
@@ -58,6 +64,66 @@ def _jellyfin_api_key() -> str:
 def _uhome_workspace_fields() -> dict[str, str]:
     workspace = get_template_workspace_service()
     return workspace.read_fields("settings", "uhome")
+
+
+def probe_sessions() -> tuple[Optional[list[dict[str, Any]]], Optional[str]]:
+    """Read the provider's current sessions.
+
+    Returns ``(sessions, issue)``. ``issue`` is set when playback cannot be
+    observed at all (not configured, unreachable, or an unusable payload), so a
+    caller never mistakes "no answer" for "nothing playing". This is the single
+    probe shared by ``get_status()`` and ``reconcile()`` — no second client.
+    """
+    base_url = _jellyfin_base_url()
+    api_key = _jellyfin_api_key()
+    if not base_url or not api_key:
+        return None, "Jellyfin URL and API key are required to observe playback sessions."
+    try:
+        url = f"{base_url.rstrip('/')}/Sessions?api_key={api_key}"
+        with urllib.request.urlopen(url, timeout=3) as resp:
+            payload = json.loads(resp.read())
+    except Exception as exc:  # noqa: BLE001 - provider errors are data, not crashes
+        return None, str(exc)
+    if not isinstance(payload, list):
+        return None, "Unexpected Jellyfin sessions payload (expected a JSON array)."
+    return payload, None
+
+
+def _item_id_from_session(session: dict[str, Any]) -> str:
+    item = session.get("NowPlayingItem") or {}
+    return str(item.get("Id") or "")
+
+
+def _session_matches(sessions: list[dict[str, Any]], item_id: str) -> Optional[dict[str, Any]]:
+    """Return the first session whose now-playing item is ``item_id``."""
+    if not item_id:
+        return None
+    for session in sessions:
+        if _item_id_from_session(session) == item_id:
+            return session
+    return None
+
+
+def _seconds_since(iso_timestamp: str, moment: datetime) -> Optional[float]:
+    try:
+        started = datetime.fromisoformat(str(iso_timestamp))
+    except (TypeError, ValueError):
+        return None
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    return (moment - started).total_seconds()
+
+
+def _handoff_expired(entry: dict[str, Any], moment: datetime, window: float) -> bool:
+    """True when a handoff has waited up to (or past) the acknowledgement window.
+
+    An unparseable timestamp cannot be proven to be inside the window, so it
+    expires rather than waiting indefinitely.
+    """
+    elapsed = _seconds_since(str(entry.get("queued_at") or ""), moment)
+    if elapsed is None:
+        return True
+    return elapsed >= window
 
 
 def _workspace_choice(
@@ -119,24 +185,23 @@ class PlaybackService:
                 result["note"] = "Set JELLYFIN_API_KEY to enable live playback status."
             return result
 
-        try:
-            url = f"{base_url.rstrip('/')}/Sessions?api_key={api_key}"
-            with urllib.request.urlopen(url, timeout=3) as resp:
-                sessions = json.loads(resp.read())
-            active = [session for session in sessions if session.get("NowPlayingItem")]
-            result["active_sessions"] = [
-                {
-                    "user": session.get("UserName"),
-                    "title": session.get("NowPlayingItem", {}).get("Name"),
-                    "media_type": session.get("NowPlayingItem", {}).get("Type"),
-                    "client": session.get("Client"),
-                }
-                for session in active
-            ]
-            result["jellyfin_reachable"] = True
-        except Exception as exc:
+        sessions, issue = probe_sessions()
+        if issue is not None:
             result["jellyfin_reachable"] = False
-            result["issue"] = str(exc)
+            result["issue"] = issue
+            return result
+        active = [session for session in sessions or [] if session.get("NowPlayingItem")]
+        result["active_sessions"] = [
+            {
+                "user": session.get("UserName"),
+                "title": session.get("NowPlayingItem", {}).get("Name"),
+                "media_type": session.get("NowPlayingItem", {}).get("Type"),
+                "client": session.get("Client"),
+                "item_id": _item_id_from_session(session),
+            }
+            for session in active
+        ]
+        result["jellyfin_reachable"] = True
         return result
 
     def handoff(
@@ -159,18 +224,23 @@ class PlaybackService:
 
         try:
             queue = _load_json_list(_playback_queue_path())
-            queue.append(
-                {
-                    "id": str(uuid.uuid4())[:8],
-                    "item_id": item_id.strip(),
-                    "target_client": resolved_target,
-                    "queued_at": datetime.now(timezone.utc).isoformat(),
-                    "params": params or {},
-                }
-            )
+            entry = {
+                "id": str(uuid.uuid4())[:8],
+                "item_id": item_id.strip(),
+                "target_client": resolved_target,
+                "queued_at": datetime.now(timezone.utc).isoformat(),
+                "params": params or {},
+                # Queue acceptance is not playback. Only reconcile() may set
+                # acknowledged=True, and only from an observed provider session.
+                "status": "queued",
+                "acknowledged": False,
+                "attempts": 0,
+            }
+            queue.append(entry)
             _save_json_list(_playback_queue_path(), queue)
             return {
                 "success": True,
+                "handoff_id": entry["id"],
                 "status": "queued",
                 "acknowledged": False,
                 "item_id": item_id.strip(),
@@ -180,6 +250,92 @@ class PlaybackService:
         except Exception as exc:
             _log.error(f"Playback handoff failed: {exc}")
             return {"success": False, "error": str(exc)}
+
+    def reconcile(
+        self,
+        timeout_seconds: Optional[float] = None,
+        now: Optional[datetime] = None,
+    ) -> dict[str, Any]:
+        """Advance queued handoffs against observed provider sessions.
+
+        Walks ``queued`` → ``starting`` and then resolves each entry to exactly
+        one of:
+
+        * ``playing`` — a provider session reports this item (``acknowledged``);
+        * ``timeout`` — no session reported it within the window;
+        * ``failed`` — the provider could not be consulted at all (with ``issue``).
+
+        No provider is contacted by this module beyond the existing
+        ``/Sessions`` probe, and nothing here claims playback without an observed
+        session.
+        """
+        path = _playback_queue_path()
+        queue = _load_json_list(path)
+        window = _HANDOFF_TIMEOUT_SECONDS if timeout_seconds is None else float(timeout_seconds)
+        moment = now or datetime.now(timezone.utc)
+        pending = [
+            entry
+            for entry in queue
+            if str(entry.get("status") or "queued") not in _HANDOFF_TERMINAL_STATUSES
+        ]
+        if not pending:
+            return {"success": True, "reconciled": 0, "results": [], "queue": queue}
+
+        sessions, issue = probe_sessions()
+        results: list[dict[str, Any]] = []
+        for entry in pending:
+            if str(entry.get("status") or "queued") == "queued":
+                entry["status"] = "starting"
+                entry["started_at"] = moment.isoformat()
+            entry["attempts"] = int(entry.get("attempts") or 0) + 1
+            entry["last_checked_at"] = moment.isoformat()
+
+            if issue is not None:
+                entry["status"] = "failed"
+                entry["acknowledged"] = False
+                entry["issue"] = issue
+            else:
+                match = _session_matches(sessions or [], str(entry.get("item_id") or ""))
+                if match is not None:
+                    entry["status"] = "playing"
+                    entry["acknowledged"] = True
+                    entry["acknowledged_at"] = moment.isoformat()
+                    entry["session"] = {
+                        "user": match.get("UserName"),
+                        "client": match.get("Client"),
+                        "title": (match.get("NowPlayingItem") or {}).get("Name"),
+                    }
+                    entry.pop("issue", None)
+                elif _handoff_expired(entry, moment, window):
+                    entry["status"] = "timeout"
+                    entry["acknowledged"] = False
+                    entry["issue"] = (
+                        f"No Jellyfin session reported item {entry.get('item_id')} "
+                        f"within {window:g}s."
+                    )
+                else:
+                    entry["status"] = "starting"
+                    entry["acknowledged"] = False
+
+            results.append(
+                {
+                    "handoff_id": entry.get("id"),
+                    "item_id": entry.get("item_id"),
+                    "target_client": entry.get("target_client"),
+                    "status": entry["status"],
+                    "acknowledged": bool(entry.get("acknowledged")),
+                    "attempts": entry["attempts"],
+                    "issue": entry.get("issue"),
+                }
+            )
+
+        _save_json_list(path, queue)
+        return {
+            "success": True,
+            "reconciled": len(results),
+            "results": results,
+            "queue": queue,
+        }
 
     def get_queue(self) -> list[dict[str, Any]]:
         """Get the current playback queue."""

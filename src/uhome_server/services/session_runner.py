@@ -86,12 +86,36 @@ class DesktopSessionRunner:
     @property
     def active_session(self) -> SessionHandle | None:
         if self._active_session and self._active_session.status == "running":
-            # Refresh liveness
-            if not self._is_alive(self._active_session.pid):
-                self._active_session.status = "exited"
-                self._active_session.terminated_at = utc_now_iso_z()
-                self._restore_focus()
+            # Refresh liveness and record how the session actually ended.
+            self._observe_session_end(self._active_session)
         return self._active_session
+
+    def _observe_session_end(self, session: SessionHandle) -> bool:
+        """Return True when ``session`` has ended, recording its exit code.
+
+        A spawned child that has exited but not been reaped is a zombie: the PID
+        still exists, so ``os.kill(pid, 0)`` succeeds and the session would look
+        alive for ever. Polling the live handle first is what makes the exit code
+        (and therefore a real failure) observable.
+        """
+        proc = session.process
+        if proc is not None:
+            exit_code = proc.poll()
+            if exit_code is not None:
+                session.exit_code = exit_code
+                session.status = "exited" if exit_code == 0 else "failed"
+                session.terminated_at = utc_now_iso_z()
+                self._log_event("session_exited", session.to_dict())
+                self._restore_focus()
+                return True
+
+        if not self._is_alive(session.pid):
+            session.status = "exited"
+            session.terminated_at = utc_now_iso_z()
+            self._log_event("session_exited", session.to_dict())
+            self._restore_focus()
+            return True
+        return False
 
     def _is_alive(self, pid: int) -> bool:
         if self._is_alive_checker is not None:

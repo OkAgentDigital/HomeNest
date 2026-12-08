@@ -21,6 +21,14 @@ class PlaybackHandoffRequest(BaseModel):
     params: Optional[dict[str, Any]] = Field(None, description="Additional playback parameters")
 
 
+class PlaybackReconcileRequest(BaseModel):
+    """Optional acknowledgement window for a reconcile pass."""
+
+    timeout_seconds: Optional[float] = Field(
+        None, ge=0, description="Seconds a handoff may wait for provider acknowledgement"
+    )
+
+
 def create_playback_routes(auth_guard: Optional[Callable] = None) -> APIRouter:
     """Create playback API routes."""
     dependencies = [Depends(auth_guard)] if auth_guard else []
@@ -45,6 +53,15 @@ def create_playback_routes(auth_guard: Optional[Callable] = None) -> APIRouter:
         )
         if not result.get("success"):
             raise HTTPException(status_code=400, detail=result.get("error", "Handoff failed"))
+        result["timestamp"] = utc_now_iso_z()
+        return result
+
+    @router.post("/reconcile", dependencies=dependencies)
+    async def reconcile(request: Optional[PlaybackReconcileRequest] = None):
+        """Advance queued handoffs against observed provider sessions."""
+        result = playback.reconcile(
+            timeout_seconds=request.timeout_seconds if request else None
+        )
         result["timestamp"] = utc_now_iso_z()
         return result
 
