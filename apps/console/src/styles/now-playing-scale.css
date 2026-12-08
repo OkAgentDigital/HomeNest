@@ -1,0 +1,75 @@
+/* ═══════════════════════════════════════════════════════════════════
+   now-playing-scale.css — HomeNook local override (temporary)
+   ═══════════════════════════════════════════════════════════════════
+   The canonical HomeNest player bar lives in
+   `uCore/packages/usx-tokens/home-nest/media-player.css` and fixes its own
+   geometry in px: 96px bar, 72px artwork, 64/72px transport, 48px volume.
+
+   The ten-foot profile scales the root font size with
+   `clamp(18px, 1.667vh, 36px)` and every text token is expressed in rem, so at
+   2160p the title/artist stack measures ~105px inside a 95px box (96px bar
+   minus its 1px border) and the bar clips. Re-expressing the same geometry in
+   rem keeps it proportional to the text:
+
+       96px  @ 18px root = 5.333rem      72px = 4rem
+       64px  @ 18px root = 3.556rem      48px = 2.667rem
+
+   At 1080p the root font is 18px, so every value below evaluates to exactly the
+   px it replaces — the render is unchanged. At 2160p the bar is 192px and the
+   content fits again.
+
+   HomeNook is a consumer of the canonical package and must not fork it, so this
+   file is the local stop-gap. The durable fix belongs in uCore
+   (`home-nest/media-player.css`); retire this file when that lands.
+   Imported AFTER media-player.css and BEFORE display-profiles.css.
+   ═══════════════════════════════════════════════════════════════════ */
+
+.hn-now-playing {
+  block-size: 5.333rem;
+  height: 5.333rem;
+}
+
+.hn-now-playing__artwork {
+  inline-size: 4rem;
+  block-size: 4rem;
+  font-size: 1.778rem;
+}
+
+.hn-now-playing__info {
+  max-inline-size: 16.667rem;
+}
+
+.hn-transport__btn {
+  inline-size: 3.556rem;
+  block-size: 3.556rem;
+  font-size: 1.556rem;
+}
+
+.hn-transport__btn--play {
+  inline-size: 4rem;
+  block-size: 4rem;
+}
+
+.hn-volume__btn {
+  inline-size: 2.667rem;
+  block-size: 2.667rem;
+  font-size: 1.333rem;
+}
+
+.hn-volume__slider {
+  inline-size: 6.667rem;
+  block-size: 0.333rem;
+}
+
+.hn-volume__slider::-webkit-slider-thumb {
+  inline-size: 1.111rem;
+  block-size: 1.111rem;
+}
+
+.hn-seek__bar {
+  block-size: 0.444rem;
+}
+
+.hn-seek__bar:hover {
+  block-size: 0.667rem;
+}

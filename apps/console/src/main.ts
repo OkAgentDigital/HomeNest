@@ -21,6 +21,8 @@ import '@udos/usx-tokens/usx-standard.css'
 import '@udos/usx-tokens/home-nest/console-grid.css'
 import '@udos/usx-tokens/home-nest/controller-focus.css'
 import '@udos/usx-tokens/home-nest/media-player.css'
+// HomeNook-local player-bar geometry fix (canonical fix belongs in uCore).
+import './styles/now-playing-scale.css'
 // Display profile last: it is attribute-scoped and overrides the console grid defaults.
 import '@udos/usx-tokens/home-nest/display-profiles.css'
 

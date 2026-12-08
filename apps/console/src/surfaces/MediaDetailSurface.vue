@@ -111,7 +111,7 @@ function goBack() {
             </div>
 
             <!-- Overview -->
-            <div v-if="overview" class="hn-detail-overview">
+            <div v-if="overview" class="hn-detail-overview usx-prose">
               <h3 class="hn-detail-section-title">Overview</h3>
               <p>{{ overview }}</p>
             </div>

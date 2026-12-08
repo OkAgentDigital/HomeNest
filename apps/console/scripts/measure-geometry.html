@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-display="ten-foot">
+<head>
+  <meta charset="UTF-8" />
+  <title>HomeNook console geometry probe</title>
+  <!-- Same stylesheet chain as apps/console/src/main.ts, resolved to the
+       canonical uCore package. No bundler, no dev server: this page measures
+       the real tokens at a real viewport size. -->
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/tokens/tokens-color.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/tokens/tokens-components.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/tokens/tokens-spacing.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/tokens/tokens-touch.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/tokens/tokens-typography.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/themes/dark.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/usx-standard.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/home-nest/console-grid.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/home-nest/media-player.css" />
+  <link rel="stylesheet" href="../src/styles/now-playing-scale.css" />
+  <link rel="stylesheet" href="../../../../uCore/packages/usx-tokens/home-nest/display-profiles.css" />
+  <style>
+    html, body { margin: 0; }
+    #app {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      inline-size: 100%;
+      min-block-size: 100dvh;
+    }
+    .hn-console { block-size: 100%; inline-size: 100%; height: 100%; }
+    #report { position: absolute; inset-inline-start: -9999px; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="hn-stage">
+      <div class="hn-console">
+        <header class="hn-console__topbar usx-topbar">
+          <div class="usx-flex-row usx-gap-sm">
+            <span style="font-size: var(--usx-font-size-xl); font-weight: var(--usx-font-weight-bold)">HomeNook</span>
+          </div>
+        </header>
+
+        <main class="hn-console__viewport">
+          <h1 class="surface__title">Viewport</h1>
+          <p class="usx-prose">A deliberately long overview paragraph stands in for the
+          media-detail description so the fifty-character ten-foot reading measure can be
+          measured at the same viewport as the player bar.</p>
+        </main>
+
+        <div class="hn-now-playing">
+          <div class="hn-now-playing__artwork">♪</div>
+          <div class="hn-now-playing__info">
+            <div class="hn-now-playing__title">A Deliberately Long Now Playing Title</div>
+            <div class="hn-now-playing__artist">Artist Name — Album Name</div>
+          </div>
+          <div class="hn-transport">
+            <button class="hn-transport__btn">‹</button>
+            <button class="hn-transport__btn hn-transport__btn--play">▶</button>
+            <button class="hn-transport__btn">›</button>
+          </div>
+          <div class="hn-seek">
+            <div class="hn-seek__bar"><div class="hn-seek__progress" style="width: 40%"></div></div>
+            <div class="hn-seek__time"><span>1:00</span><span>2:30</span></div>
+          </div>
+          <div class="hn-volume">
+            <button class="hn-volume__btn">▮</button>
+            <input type="range" class="hn-volume__slider" value="60" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <pre id="report"></pre>
+  <script>
+    const rect = (el) => el.getBoundingClientRect();
+    const bar = document.querySelector('.hn-now-playing');
+    const stage = document.querySelector('.hn-stage');
+    const consoleEl = document.querySelector('.hn-console');
+    const barRect = rect(bar);
+
+    // Content height: the tallest child plus its own padding, measured against
+    // the bar's inner box (the bar has a 1px top border).
+    const children = [...bar.children].map((child) => ({
+      cls: child.className,
+      top: +rect(child).top.toFixed(2),
+      bottom: +rect(child).bottom.toFixed(2),
+      height: +rect(child).height.toFixed(2),
+    }));
+    const contentTop = Math.min(...children.map((c) => c.top));
+    const contentBottom = Math.max(...children.map((c) => c.bottom));
+
+    const report = {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      root_font_px: parseFloat(getComputedStyle(document.documentElement).fontSize),
+      bar: { height: +barRect.height.toFixed(2), top: +barRect.top.toFixed(2), bottom: +barRect.bottom.toFixed(2) },
+      content: {
+        height: +(contentBottom - contentTop).toFixed(2),
+        fits: contentTop >= barRect.top - 0.5 && contentBottom <= barRect.bottom + 0.5,
+      },
+      children,
+      stage: {
+        width: +rect(stage).width.toFixed(2),
+        height: +rect(stage).height.toFixed(2),
+        aspect: +(rect(stage).width / rect(stage).height).toFixed(4),
+        letterbox_y: +(window.innerHeight - rect(stage).height).toFixed(2),
+        letterbox_x: +(window.innerWidth - rect(stage).width).toFixed(2),
+      },
+      console_height: +rect(consoleEl).height.toFixed(2),
+      console_fits_stage: Math.abs(rect(consoleEl).height - rect(stage).height) <= 0.5,
+      prose: (() => {
+        const prose = document.querySelector('.usx-prose');
+        if (!prose) return null;
+        const style = getComputedStyle(prose);
+        return {
+          width: +rect(prose).width.toFixed(2),
+          max_width: style.maxWidth,
+          max_width_px: +parseFloat(style.maxWidth).toFixed(2),
+        };
+      })(),
+    };
+    document.getElementById('report').textContent = JSON.stringify(report);
+  </script>
+</body>
+</html>
